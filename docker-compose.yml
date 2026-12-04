@@ -8,6 +8,8 @@ services:
     environment:
       - PORT=5000
       - ADDON_SECRET=${ADDON_SECRET}
+      # Reverse proxies in front of the app (0 if clients connect directly)
+      - TRUSTED_PROXIES=${TRUSTED_PROXIES:-1}
     volumes:
       - ./addons:/app/addons:ro
     restart: unless-stopped

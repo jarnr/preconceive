@@ -7,6 +7,7 @@ from typing import Callable, List, Dict, Optional
 import requests
 from flask import Flask, Response, abort, jsonify, render_template, request, send_from_directory
 from werkzeug.exceptions import HTTPException
+from werkzeug.middleware.proxy_fix import ProxyFix
 from time import time, sleep, monotonic
 from collections import defaultdict, deque
 
@@ -17,7 +18,18 @@ logger = logging.getLogger(__name__)
 
 ARCHIDEKT_USER_URL = "https://archidekt.com/api/decks/v3/?ownerUsername={username}"
 ARCHIDEKT_DECK_URL = "https://archidekt.com/decks/{id}"
-ALLOWED_USERS = ["Archidekt_Precons", "jarnr", "pertrick", "Bowden1337", "jden007", "tolariancommunitycollege", "GameKnights"]
+# Archidekt username -> label shown in the picker. Order is the dropdown order
+# (and prefetch order); the first entry is the default.
+USERS: Dict[str, str] = {
+    "Archidekt_Precons": "Archidekt_Precons",
+    "jarnr": "jarnr",
+    "pertrick": "pertrick",
+    "Bowden1337": "Bowden1337",
+    "jden007": "jden007",
+    "tolariancommunitycollege": "Tolarian Community College",
+    "GameKnights": "The Command Zone",
+}
+DEFAULT_USER = next(iter(USERS))
 
 # Archidekt rate-limits its API (HTTP 429 after a burst of ~8 requests, then
 # roughly one request every few seconds). Large accounts span many 60-deck
@@ -25,7 +37,33 @@ ALLOWED_USERS = ["Archidekt_Precons", "jarnr", "pertrick", "Bowden1337", "jden00
 UPSTREAM_MIN_INTERVAL = 3.0       # seconds between any two Archidekt requests
 UPSTREAM_429_BACKOFF = [10, 20, 30, 45, 60]  # seconds to wait before each retry
 MAX_PAGES = 50                    # safety cap: 3000 decks
-DECK_FIELDS = ("id", "name", "size", "colors", "featured")
+
+# Every color combination, written in its conventional order (e.g. Mardu is
+# RWB, not WBR). Keyed by the set of colors for lookup.
+COLOR_ORDERS: Dict[frozenset, List[str]] = {
+    frozenset(seq): list(seq)
+    for seq in [
+        "W", "U", "B", "R", "G",
+        "WU", "UB", "BR", "RG", "GW", "WB", "UR", "BG", "RW", "GU",
+        "WUB", "UBR", "BRG", "RGW", "GWU", "WBG", "URW", "BGU", "RWB", "GUR",
+        "WUBR", "UBRG", "BRGW", "RGWU", "GWUB",
+        "WUBRG",
+    ]
+}
+
+
+def deck_colors(raw_colors: object) -> List[str]:
+    """Ordered color list from Archidekt's {"W": count, ...} colors field."""
+    if not isinstance(raw_colors, dict):
+        return []
+    present = set()
+    for c in "WUBRG":
+        try:
+            if int(raw_colors.get(c) or 0) > 0:
+                present.add(c)
+        except (TypeError, ValueError):
+            pass
+    return COLOR_ORDERS.get(frozenset(present), [])
 
 _upstream_lock = threading.Lock()
 _upstream_last_request = 0.0
@@ -80,9 +118,14 @@ def fetch_all_decks(start_url: str, on_progress: Optional[Callable[[int, int], N
         page_decks = data.get("results") or []
         seen += len(page_decks)
         decks.extend(
-            {k: d.get(k) for k in DECK_FIELDS}
+            {
+                "id": d.get("id"),
+                "name": d.get("name"),
+                "featured": d.get("featured"),
+                "colors": deck_colors(d.get("colors")),
+            }
             for d in page_decks
-            if isinstance(d, dict) and d.get("size") == 100
+            if isinstance(d, dict) and d.get("size") == 100 and d.get("id") is not None
         )
         if on_progress:
             on_progress(seen, int(data.get("count") or seen))
@@ -162,97 +205,53 @@ class DeckCache:
         threading.Thread(target=run, name="deck-prefetch", daemon=True).start()
 
 
-def build_deck_url(deck: Dict) -> Optional[str]:
-    deck_id = deck.get("id")
-    if deck_id is None:
-        return None
-    return ARCHIDEKT_DECK_URL.format(id=deck_id)
+class RateLimiter:
+    """Sliding-window request limit per client key, safe across threads.
 
-
-def extract_colors_raw(deck: Dict) -> List[str]:
-    """Extract raw color letters; optimized for deck['colors'] dict shape.
-
-    Returns a list of unique uppercase letters among W, U, B, R, G.
+    Keys with no requests left in the window are swept out once per window so
+    the table doesn't grow with every IP that has ever visited.
     """
-    colors_dict = deck.get("colors")
-    if isinstance(colors_dict, dict):
-        ordered_keys = ["W", "U", "B", "R", "G"]
-        result = []
-        for key in ordered_keys:
-            try:
-                count = int(colors_dict.get(key, 0))
-            except (TypeError, ValueError):
-                count = 0
-            if count > 0:
-                result.append(key)
-        if result:
-            return result
-    return []
 
+    def __init__(self, max_requests: int, window: float) -> None:
+        self.max_requests = max_requests
+        self.window = window
+        self._lock = threading.Lock()
+        self._hits: Dict[str, deque] = defaultdict(deque)
+        self._last_sweep = monotonic()
 
-def order_colors(colors: List[str]) -> List[str]:
-    """Order colors per requested sequences for 1..5 colors.
-
-    If a specific 2/3/4 ordering is provided, use that; otherwise fallback to W,U,B,R,G order filtered by presence.
-    """
-    base_order = ["W", "U", "B", "R", "G"]
-    color_set = set(colors)
-    if not color_set:
-        return []
-
-    # Predefined orders
-    order2 = [
-        "WU", "UB", "BR", "RG", "GW", "WB", "UR", "BG", "RW", "GU",
-    ]
-    order3 = [
-        "WUB", "UBR", "BRG", "RGW", "GWU", "WBG", "URW", "BGU", "RWB", "GUR",
-    ]
-    order4 = [
-        "WUBR", "UBRG", "BRGW", "RGWU", "GWUB",
-    ]
-
-    def pick_from_orders(target_set: set, sequences: List[str]) -> Optional[List[str]]:
-        for seq in sequences:
-            if set(seq) == target_set:
-                return list(seq)
-        return None
-
-    if len(color_set) == 1:
-        return [next(iter(color_set))]
-    if len(color_set) == 2:
-        picked = pick_from_orders(color_set, order2)
-        if picked:
-            return picked
-    if len(color_set) == 3:
-        picked = pick_from_orders(color_set, order3)
-        if picked:
-            return picked
-    if len(color_set) == 4:
-        picked = pick_from_orders(color_set, order4)
-        if picked:
-            return picked
-    if len(color_set) == 5:
-        return list("WUBRG")
-
-    # Fallback: base WUBRG order filtered by presence
-    logger.warning(f"Fallback: {color_set}")
-    return [c for c in base_order if c in color_set]
+    def allow(self, key: str) -> bool:
+        now = monotonic()
+        with self._lock:
+            if now - self._last_sweep > self.window:
+                for k in [k for k, q in self._hits.items() if not q or now - q[-1] > self.window]:
+                    del self._hits[k]
+                self._last_sweep = now
+            q = self._hits[key]
+            while q and now - q[0] > self.window:
+                q.popleft()
+            if len(q) >= self.max_requests:
+                return False
+            q.append(now)
+            return True
 
 
 def create_app() -> Flask:
     app = Flask(__name__)
+    # Number of reverse proxies in front of the app. Their X-Forwarded-For
+    # entries are trusted to find the client IP; anything a client adds is not.
+    trusted_proxies = int(os.environ.get("TRUSTED_PROXIES", "1"))
+    if trusted_proxies > 0:
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=trusted_proxies)
 
     deck_cache = DeckCache()
-    deck_cache.prefetch(ALLOWED_USERS)
+    deck_cache.prefetch(list(USERS))
 
     def json_error(message: str, status: int, **extra) -> Response:
         resp = jsonify({"error": message, **extra})
         resp.status_code = status
         return resp
 
-    requests_by_ip: Dict[str, deque] = defaultdict(deque)
-    RATE_LIMIT_WINDOW = 60  # seconds
-    RATE_LIMIT_MAX = 30     # requests per window
+    rate_limiter = RateLimiter(max_requests=30, window=60)
 
     # Compute inline script hashes from index.html
     def _compute_inline_script_hashes() -> List[str]:
@@ -283,7 +282,8 @@ def create_app() -> Flask:
 
     @app.get("/")
     def root() -> Response:
-        return Response(render_template("index.html"), mimetype="text/html")
+        html = render_template("index.html", users=USERS, default_user=DEFAULT_USER)
+        return Response(html, mimetype="text/html")
 
     @app.get("/<secret>/<path:filename>")
     def addon(secret: str, filename: str) -> Response:
@@ -297,18 +297,11 @@ def create_app() -> Flask:
 
     @app.get("/pick")
     def pick() -> Response:
-        # Rate limiting per IP
-        ip = request.headers.get('X-Forwarded-For', request.remote_addr) or 'unknown'
-        now = time()
-        q = requests_by_ip[ip]
-        while q and (now - q[0]) > RATE_LIMIT_WINDOW:
-            q.popleft()
-        if len(q) >= RATE_LIMIT_MAX:
+        if not rate_limiter.allow(request.remote_addr or "unknown"):
             return json_error("Too many requests. Please wait a minute and try again.", 429)
-        q.append(now)
 
-        username = request.args.get("username", "Archidekt_Precons").strip()
-        if not username in ALLOWED_USERS:
+        username = request.args.get("username", DEFAULT_USER).strip()
+        if username not in USERS:
             return json_error("Unknown user.", 400)
 
         filter_type = request.args.get("filter_type", "subset").lower()
@@ -325,42 +318,36 @@ def create_app() -> Flask:
         if all_decks is None:
             if state["loading"]:
                 seen, total = state["progress"]
-                msg = f"Loading decks from Archidekt for {username}"
+                msg = f"Loading decks from Archidekt for {USERS[username]}"
                 if total:
                     msg += f" ({seen} of {total})"
                 return json_error(msg + "…", 202, loading=True)
             return json_error("Couldn't load decks from Archidekt right now. Please try again in a minute.", 502)
 
         if not all_decks:
-            return json_error("No 100-card decks found for this user.", 404)
+            return json_error(f"No 100-card decks found for {USERS[username]}.", 404)
 
-        # filter by allowed colors: remove decks containing any unselected color
-        def deck_colors(deck: Dict) -> List[str]:
-            return order_colors(extract_colors_raw(deck))
-
+        # subset: deck uses only selected colors; exact: deck uses exactly them
         if filter_type == "exact":
-            filtered = [d for d in all_decks if set(deck_colors(d)) == set(colors)]
+            pool = [d for d in all_decks if set(d["colors"]) == colors]
         else:
-            filtered = [d for d in all_decks if set(deck_colors(d)).issubset(colors)]
-        decks_pool = filtered if filtered else all_decks
+            pool = [d for d in all_decks if set(d["colors"]) <= colors]
+        if not pool:
+            if not colors:
+                msg = f"No colorless decks from {USERS[username]}. Select at least one color."
+            else:
+                how = "exactly" if filter_type == "exact" else "only"
+                picked = "".join(c for c in "WUBRG" if c in colors)
+                msg = f"No decks from {USERS[username]} use {how} {picked}. Try different colors."
+            return json_error(msg, 404)
 
-        chosen = random.choice(decks_pool)
-        deck_url = build_deck_url(chosen)
-        if not deck_url:
-            return json_error("Chosen deck is missing an id. Please try again.", 500)
-
-        deck_title = (chosen.get("name") or "").replace(" - jarcon", "").strip()
-        if not deck_title:
-            deck_title = "Deck Name Not Found"
-        
-        image_url = chosen.get("featured", None)
-        colors_ordered = deck_colors(chosen)
-
+        chosen = random.choice(pool)
+        title = (chosen["name"] or "").replace(" - jarcon", "").strip() or "Deck Name Not Found"
         return jsonify({
-            "url": deck_url,
-            "title": deck_title,
-            "image": image_url,
-            "colors": colors_ordered,
+            "url": ARCHIDEKT_DECK_URL.format(id=chosen["id"]),
+            "title": title,
+            "image": chosen["featured"],
+            "colors": chosen["colors"],
         })
 
     @app.errorhandler(Exception)

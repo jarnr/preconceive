@@ -1,2 +1,4 @@
 .venv
 addons/*
+__pycache__/
+*.pyc

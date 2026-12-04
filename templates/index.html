@@ -145,20 +145,16 @@
     <header>
       <p class="eyebrow">Magic: The Gathering · Commander</p>
       <h1>Deck Picker</h1>
-      <p class="subtitle">A random 100-card deck from <strong id="user">Archidekt_Precons</strong></p>
+      <p class="subtitle">A random 100-card deck from <strong id="user">{{ users[default_user] }}</strong></p>
     </header>
 
     <div class="controls">
       <div class="field">
         <label class="label" for="userSelect">Deck source</label>
         <select id="userSelect">
-          <option value="Archidekt_Precons" selected>Archidekt_Precons</option>
-          <option value="jarnr">jarnr</option>
-          <option value="pertrick">pertrick</option>
-          <option value="Bowden1337">Bowden1337</option>
-          <option value="jden007">jden007</option>
-          <option value="tolariancommunitycollege">Tolarian Community College</option>
-          <option value="GameKnights">The Command Zone</option>
+          {%- for username, label in users.items() %}
+          <option value="{{ username }}"{% if username == default_user %} selected{% endif %}>{{ label }}</option>
+          {%- endfor %}
         </select>
       </div>
       <div class="field">

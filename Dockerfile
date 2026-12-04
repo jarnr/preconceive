@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.14-slim
 
 # Set up environment
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -9,15 +9,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# System deps (if any are needed later, add them here)
-RUN apt-get update -y && apt-get install -y --no-install-recommends \
-    build-essential \
- && rm -rf /var/lib/apt/lists/*
-
 # Copy requirements first for better caching
 COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt \
-    && pip install --no-cache-dir gunicorn==22.0.0
+RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy application code
 COPY . .
