@@ -148,6 +148,19 @@ class DeckCache:
                 "error": entry["error"],
             }
 
+    def prefetch(self, usernames: List[str]) -> None:
+        """Warm the cache in the background, one user at a time.
+
+        Loading sequentially (rather than all at once through the shared
+        pacer) gets the first users ready soonest.
+        """
+        def run() -> None:
+            for username in usernames:
+                self.get(username, wait=15 * 60)
+            logger.info("Prefetched decks for %d users", len(usernames))
+
+        threading.Thread(target=run, name="deck-prefetch", daemon=True).start()
+
 
 def build_deck_url(deck: Dict) -> Optional[str]:
     deck_id = deck.get("id")
@@ -230,6 +243,7 @@ def create_app() -> Flask:
     app = Flask(__name__)
 
     deck_cache = DeckCache()
+    deck_cache.prefetch(ALLOWED_USERS)
 
     def json_error(message: str, status: int, **extra) -> Response:
         resp = jsonify({"error": message, **extra})
