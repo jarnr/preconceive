@@ -29,6 +29,6 @@ USER appuser
 EXPOSE 5000
 
 # Start with Gunicorn (app module exposes `app` Flask instance)
-CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "2", "--threads", "4", "--timeout", "60", "app:app"]
+CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "1", "--threads", "8", "--timeout", "60", "app:app"]
 
 
