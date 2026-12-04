@@ -3,127 +3,245 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Precon Deck Picker</title>
+  <title>Commander Deck Picker</title>
+  <meta name="color-scheme" content="dark">
   <style>
-    html,body{height:100%}
-    body{display:flex;align-items:center;justify-content:center;font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Cantarell,Noto Sans,sans-serif;line-height:1.4;margin:0;padding:24px;background:#0b0b0b;color:#eaeaea}
-    .card{max-width:720px;width:100%;text-align:center;background:#121212;border:1px solid #2a2a2a;border-radius:14px;padding:28px;box-shadow:0 10px 25px rgba(0,0,0,.35)}
-    button{font-size:1rem;padding:.7rem 1.1rem;border-radius:10px;border:1px solid #3a3a3a;cursor:pointer;background:#1a1a1a;color:#fff}
-    button[disabled]{opacity:.6;cursor:not-allowed}
-    #result{margin-top:16px;font-size:1.05rem;min-height:304px;}
-    #deckTitle{font-weight:600}
-    a{color:#7ab4ff;text-decoration:none}
-    a:hover{text-decoration:underline}
-    .row{display:flex;align-items:center;gap:10px;justify-content:center;margin-top:8px}
-    img.deck-img{display:block;margin:16px auto 0;max-width:100%;height:auto;border-radius:10px;border:1px solid #2a2a2a}
-    .colors{display:flex;gap:6px;justify-content:center;margin:14px 0 0}
-    .filters{display:block;margin:10px 0 12px}
-    .filter-swatch-container{display:flex;gap:6px;justify-content:center;margin-top:8px;}
-    .filter-swatch{width:22px;height:22px;border-radius:6px;border:1px solid #2a2a2a;cursor:pointer;transition:opacity .15s ease, filter .15s ease}
-    .filter-swatch.unselected{opacity:.35;filter:grayscale(.6)}
-    .tooltip-icon{display:inline-block;width:16px;height:16px;border-radius:50%;background:#555;color:#fff;text-align:center;line-height:16px;font-size:12px;font-weight:bold;cursor:help;margin-left:8px;position:relative}
-    .tooltip-icon:hover .tooltip-text{visibility:visible;opacity:1}
-    .tooltip-text{position:absolute;background:#333;color:#fff;padding:8px 12px;border-radius:6px;font-size:0.85rem;white-space:normal;width:200px;visibility:hidden;opacity:0;transition:visibility 0s linear 0.2s, opacity 0.2s ease;z-index:1000}
-    .tooltip-text::after{content:'';position:absolute;top:-4px;left:50%;margin-left:-4px;border:4px solid transparent;border-bottom-color:#333}
-    .color-swatch{width:18px;height:18px;border-radius:4px;border:1px solid #2a2a2a}
-    .W{background:#f8f6f0}
-    .U{background:#9cd3ff}
-    .B{background:#3c3a3a}
-    .R{background:#ff8d7a}
-    .G{background:#7ed892}
+    :root{
+      --bg:#0c0b10;
+      --surface:#15141b;
+      --surface-2:#1c1b24;
+      --border:#2b2935;
+      --border-strong:#3b3847;
+      --text:#ecebf2;
+      --muted:#9d9aab;
+      --accent:#c9a45c;
+      --accent-2:#e3c27f;
+      --link:#8fb8ff;
+      --danger:#ff8a80;
+      --W:#f4eed6; --U:#4f9fdb; --B:#4a4350; --R:#e0574a; --G:#3d9d64;
+      --radius:16px;
+    }
+    *{box-sizing:border-box}
+    html,body{min-height:100%}
+    body{
+      margin:0;padding:40px 20px;
+      display:flex;align-items:flex-start;justify-content:center;
+      font-family:system-ui,-apple-system,"Segoe UI",Roboto,Ubuntu,Cantarell,"Noto Sans",sans-serif;
+      line-height:1.5;color:var(--text);
+      background:
+        radial-gradient(900px 500px at 15% -10%, rgba(79,159,219,.14), transparent 60%),
+        radial-gradient(800px 500px at 110% 10%, rgba(224,87,74,.10), transparent 60%),
+        radial-gradient(900px 600px at 50% 120%, rgba(61,157,100,.10), transparent 60%),
+        var(--bg);
+      background-attachment:fixed;
+    }
+    @media (min-height:820px){ body{align-items:center} }
+
+    .card{
+      width:100%;max-width:560px;
+      background:linear-gradient(180deg, rgba(255,255,255,.03), transparent 120px), var(--surface);
+      border:1px solid var(--border);border-radius:22px;padding:32px;
+      box-shadow:0 1px 0 rgba(255,255,255,.04) inset, 0 24px 60px rgba(0,0,0,.45);
+    }
+    header{text-align:center;margin-bottom:26px}
+    .eyebrow{margin:0 0 6px;font-size:.75rem;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+    h1{margin:0;font-size:2rem;line-height:1.15;letter-spacing:-.01em;font-weight:700}
+    .subtitle{margin:8px 0 0;color:var(--muted)}
+    .subtitle strong{color:var(--text);font-weight:600}
+
+    .controls{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+    @media (max-width:520px){ body{padding:20px 12px} .controls{grid-template-columns:1fr} .card{padding:24px 18px} }
+    .field{display:flex;flex-direction:column;gap:6px;min-width:0}
+    .label{font-size:.8rem;font-weight:600;color:var(--muted);letter-spacing:.02em}
+    select{
+      appearance:none;-webkit-appearance:none;width:100%;
+      font:inherit;font-size:.95rem;color:var(--text);
+      background-color:var(--surface-2);
+      background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%239d9aab' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+      background-repeat:no-repeat;background-position:right 12px center;
+      border:1px solid var(--border-strong);border-radius:10px;padding:.6rem 2.2rem .6rem .8rem;cursor:pointer;
+      transition:border-color .15s ease, box-shadow .15s ease;
+    }
+    select:hover{border-color:#4d4a5c}
+    select:focus-visible,button:focus-visible,a:focus-visible{outline:none;box-shadow:0 0 0 3px rgba(201,164,92,.45)}
+    .hint{margin:2px 0 0;font-size:.8rem;color:var(--muted)}
+
+    .colors-field{margin-top:18px}
+    .pips{display:flex;gap:10px}
+    .pip{
+      width:40px;height:40px;border-radius:50%;padding:0;cursor:pointer;
+      display:inline-flex;align-items:center;justify-content:center;
+      font-family:inherit;font-weight:700;font-size:.9rem;line-height:1;
+      border:2px solid rgba(255,255,255,.18);
+      box-shadow:0 2px 6px rgba(0,0,0,.35), inset 0 -3px 0 rgba(0,0,0,.18);
+      transition:transform .12s ease, opacity .15s ease, filter .15s ease, border-color .15s ease;
+    }
+    .pip:hover{transform:translateY(-1px)}
+    .pip[aria-pressed="false"]{opacity:.3;filter:grayscale(.8);box-shadow:none}
+    .pip.W{background:var(--W);color:#5b5232}
+    .pip.U{background:var(--U);color:#0b2c47}
+    .pip.B{background:var(--B);color:#e6e0ea}
+    .pip.R{background:var(--R);color:#3f0d08}
+    .pip.G{background:var(--G);color:#0b2a17}
+
+    .btn{
+      display:inline-flex;align-items:center;justify-content:center;gap:8px;
+      font:inherit;font-weight:600;border-radius:12px;cursor:pointer;text-decoration:none;
+      transition:transform .1s ease, filter .15s ease, background-color .15s ease, border-color .15s ease;
+    }
+    .btn:active{transform:translateY(1px)}
+    .btn[disabled]{opacity:.65;cursor:progress}
+    .btn-primary{
+      width:100%;margin-top:24px;padding:.85rem 1rem;font-size:1.05rem;color:#1d160a;border:0;
+      background:linear-gradient(180deg,var(--accent-2),var(--accent));
+      box-shadow:0 6px 20px rgba(201,164,92,.25), inset 0 1px 0 rgba(255,255,255,.35);
+    }
+    .btn-primary:hover:not([disabled]){filter:brightness(1.06)}
+    .btn-secondary{
+      padding:.55rem .9rem;font-size:.9rem;color:var(--text);
+      background:var(--surface-2);border:1px solid var(--border-strong);
+    }
+    .btn-secondary:hover{border-color:#55516a;background:#23222d}
+
+    #result{margin-top:22px}
+    #result:empty{display:none}
+    .notice{
+      display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:12px;
+      background:var(--surface-2);border:1px solid var(--border);color:var(--muted);font-size:.95rem;
+    }
+    .notice.error{border-color:rgba(255,138,128,.35);background:rgba(255,138,128,.06);color:var(--danger)}
+    .spinner{
+      flex:none;width:18px;height:18px;border-radius:50%;
+      border:2px solid var(--border-strong);border-top-color:var(--accent);
+      animation:spin .8s linear infinite;
+    }
+    @keyframes spin{to{transform:rotate(360deg)}}
+
+    .deck{
+      border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;background:var(--surface-2);
+      animation:rise .3s ease both;
+    }
+    @keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+    .deck-art{display:block;width:100%;aspect-ratio:626/457;object-fit:cover;background:#0f0e14}
+    .deck-body{padding:18px 18px 20px}
+    .deck-kicker{margin:0;font-size:.75rem;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+    .deck-title{margin:4px 0 0;font-size:1.35rem;line-height:1.25;font-weight:700}
+    .deck-colors{display:flex;gap:6px;margin-top:12px}
+    .deck-colors .pip{width:24px;height:24px;font-size:.65rem;border-width:1.5px;cursor:default}
+    .deck-colors .pip:hover{transform:none}
+    .deck-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+    .deck-url{margin:12px 0 0;font-size:.8rem;color:var(--muted);overflow-wrap:anywhere}
+    .deck-url a{color:var(--link);text-decoration:none}
+    .deck-url a:hover{text-decoration:underline}
+
+    footer{margin-top:22px;text-align:center;font-size:.78rem;color:#6f6c7d}
+
+    @media (prefers-reduced-motion:reduce){ *{animation:none!important;transition:none!important} }
   </style>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎲</text></svg>">
 </head>
 <body>
-  <div class="card">
-    <h1>Magic: The Gathering Commander<br><span id="user">Archidekt_Precons</span> Deck Picker</h1>
-    <div style="margin-bottom: 16px;">
-      <label for="userSelect" style="margin-right: 8px;">Select user:</label>
-      <select id="userSelect">
-        <option value="Archidekt_Precons" selected>Archidekt_Precons</option>
-        <option value="jarnr">jarnr</option>
-        <option value="pertrick">pertrick</option>
-        <option value="Bowden1337">Bowden1337</option>
-        <option value="jden007">jden007</option>
-        <option value="tolariancommunitycollege">Tolarian Community College</option>
-        <option value="GameKnights">The Command Zone</option>
-      </select>
-    </div>
-      <div id="colorFilters" class="filters" aria-label="Color filters">
-        <label for="filterSelect" style="margin-right: 8px;">Filter Type:</label>
-        <select id="filterSelect">
-          <option value="subset" selected>Include Selected Colors</option>
-          <option value="exact">Exact Match</option>
+  <main class="card">
+    <header>
+      <p class="eyebrow">Magic: The Gathering · Commander</p>
+      <h1>Deck Picker</h1>
+      <p class="subtitle">A random 100-card deck from <strong id="user">Archidekt_Precons</strong></p>
+    </header>
+
+    <div class="controls">
+      <div class="field">
+        <label class="label" for="userSelect">Deck source</label>
+        <select id="userSelect">
+          <option value="Archidekt_Precons" selected>Archidekt_Precons</option>
+          <option value="jarnr">jarnr</option>
+          <option value="pertrick">pertrick</option>
+          <option value="Bowden1337">Bowden1337</option>
+          <option value="jden007">jden007</option>
+          <option value="tolariancommunitycollege">Tolarian Community College</option>
+          <option value="GameKnights">The Command Zone</option>
         </select>
-        <span class="tooltip-icon" id="filterTooltip">
-          i
-          <span class="tooltip-text" id="tooltipText">This will pick from all decks containing the selected colors. Unselect a color to filter it out.</span>
-        </span>
-      <div class="filter-swatch-container">
-        <span class="filter-swatch W" data-color="W" title="White"></span>
-        <span class="filter-swatch B" data-color="B" title="Black"></span>
-        <span class="filter-swatch U" data-color="U" title="Blue"></span>
-        <span class="filter-swatch R" data-color="R" title="Red"></span>
-        <span class="filter-swatch G" data-color="G" title="Green"></span>
+      </div>
+      <div class="field">
+        <label class="label" for="filterSelect">Color filter</label>
+        <select id="filterSelect">
+          <option value="subset" selected>Within selected colors</option>
+          <option value="exact">Exactly these colors</option>
+        </select>
       </div>
     </div>
-    <p id="description">Click to randomly select an Archidekt preconstructed deck.</p>
-    <button id="pick">Pick a deck</button>
-    <div id="result"></div>
-  </div>
+
+    <div class="field colors-field">
+      <span class="label" id="colorsLabel">Colors</span>
+      <div id="colorFilters" class="pips" role="group" aria-labelledby="colorsLabel">
+        <button type="button" class="pip W" data-color="W" aria-pressed="true" title="White">W</button>
+        <button type="button" class="pip U" data-color="U" aria-pressed="true" title="Blue">U</button>
+        <button type="button" class="pip B" data-color="B" aria-pressed="true" title="Black">B</button>
+        <button type="button" class="pip R" data-color="R" aria-pressed="true" title="Red">R</button>
+        <button type="button" class="pip G" data-color="G" aria-pressed="true" title="Green">G</button>
+      </div>
+      <p class="hint" id="tooltipText"></p>
+    </div>
+
+    <button id="pick" class="btn btn-primary">Pick a deck</button>
+    <div id="result" aria-live="polite"></div>
+
+    <footer>Decks from Archidekt. Not affiliated with Wizards of the Coast.</footer>
+  </main>
   <script>
     const button = document.getElementById('pick');
     const result = document.getElementById('result');
     const userSelect = document.getElementById('userSelect');
-    const modeSpan = document. getElementById('user');
-    const description = document.getElementById('description');
+    const userLabel = document.getElementById('user');
     const colorFilters = document.getElementById('colorFilters');
     const filterSelect = document.getElementById('filterSelect');
+    const hint = document.getElementById('tooltipText');
 
-    let username = 'Archidekt_Precons';
-    modeSpan.textContent = username;
-    description.textContent = 'Click to randomly select an Archidekt deck from the selected user.';
-    userSelect.addEventListener('change', () => {
+    let username = userSelect.value;
+    function updateUser() {
       username = userSelect.value;
-      modeSpan.textContent = username;
-    });
-
-    let filter = 'subset';
-    const tooltipText = document.getElementById('tooltipText');
-    
-    function updateTooltip() {
-      if (filter === 'subset') {
-        tooltipText.textContent = 'This will pick from all decks containing the selected colors. Unselect a color to filter it out.';
-      } else {
-        tooltipText.textContent = 'Select a deck containing exactly the selected colors.';
-      }
+      userLabel.textContent = userSelect.options[userSelect.selectedIndex].text;
     }
-    
+    userSelect.addEventListener('change', updateUser);
+    updateUser();
+
+    let filter = filterSelect.value;
+    function updateHint() {
+      hint.textContent = filter === 'subset'
+        ? 'Picks decks using only the selected colors. Tap a color to exclude it.'
+        : 'Picks decks with exactly the selected color identity.';
+    }
     filterSelect.addEventListener('change', () => {
       filter = filterSelect.value;
-      updateTooltip();
+      updateHint();
     });
-    
-    // Initialize tooltip
-    updateTooltip();
+    updateHint();
 
-    // Color filter state: selected by default
+    // Color filter state: all selected by default
     const selectedColors = new Set(['W','U','B','R','G']);
     colorFilters.addEventListener('click', (e) => {
-      const target = e.target;
-      if (!(target instanceof HTMLElement)) return;
+      const target = e.target instanceof Element ? e.target.closest('[data-color]') : null;
+      if (!target) return;
       const c = target.getAttribute('data-color');
-      if (!c) return;
-      if (selectedColors.has(c)) {
-        selectedColors.delete(c);
-        target.classList.add('unselected');
-      } else {
-        selectedColors.add(c);
-        target.classList.remove('unselected');
-      }
+      const on = !selectedColors.has(c);
+      if (on) selectedColors.add(c); else selectedColors.delete(c);
+      target.setAttribute('aria-pressed', String(on));
     });
-    
+
     const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+    function showNotice(text, { error = false, spinner = false } = {}) {
+      const div = document.createElement('div');
+      div.className = 'notice' + (error ? ' error' : '');
+      if (spinner) {
+        const s = document.createElement('span');
+        s.className = 'spinner';
+        div.appendChild(s);
+      }
+      const span = document.createElement('span');
+      span.textContent = text;
+      div.appendChild(span);
+      result.replaceChildren(div);
+    }
 
     // Read a /pick response as JSON; never surface raw (possibly HTML) bodies.
     async function readPickResponse(res){
@@ -145,12 +263,94 @@
       return { error: messages[res.status] || `Something went wrong (HTTP ${res.status}). Please try again.` };
     }
 
+    function renderDeck({ url, title, image, colors }) {
+      const deck = document.createElement('article');
+      deck.className = 'deck';
+
+      if (image) {
+        const img = document.createElement('img');
+        img.className = 'deck-art';
+        img.alt = '';
+        img.src = image;
+        img.addEventListener('error', () => img.remove());
+        deck.appendChild(img);
+      }
+
+      const body = document.createElement('div');
+      body.className = 'deck-body';
+
+      const kicker = document.createElement('p');
+      kicker.className = 'deck-kicker';
+      kicker.textContent = 'Your random deck';
+      body.appendChild(kicker);
+
+      const h2 = document.createElement('h2');
+      h2.className = 'deck-title';
+      h2.id = 'deckTitle';
+      h2.textContent = title;
+      body.appendChild(h2);
+
+      if (colors.length) {
+        const colorsDiv = document.createElement('div');
+        colorsDiv.className = 'deck-colors';
+        colorsDiv.setAttribute('aria-label', 'Colors: ' + colors.join(', '));
+        colors.forEach(c => {
+          const pip = document.createElement('span');
+          pip.className = 'pip ' + c;
+          pip.textContent = c;
+          colorsDiv.appendChild(pip);
+        });
+        body.appendChild(colorsDiv);
+      }
+
+      const actions = document.createElement('div');
+      actions.className = 'deck-actions';
+      const open = document.createElement('a');
+      open.className = 'btn btn-secondary';
+      open.id = 'deckLink';
+      open.href = url;
+      open.target = '_blank';
+      open.rel = 'noopener noreferrer';
+      open.textContent = 'Open on Archidekt ↗';
+      actions.appendChild(open);
+
+      const copyBtn = document.createElement('button');
+      copyBtn.className = 'btn btn-secondary';
+      copyBtn.id = 'copyBtn';
+      copyBtn.type = 'button';
+      copyBtn.textContent = 'Copy link';
+      copyBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(url);
+          copyBtn.textContent = 'Copied!';
+        } catch {
+          copyBtn.textContent = 'Copy failed';
+        }
+        setTimeout(() => copyBtn.textContent = 'Copy link', 1200);
+      });
+      actions.appendChild(copyBtn);
+      body.appendChild(actions);
+
+      const urlLine = document.createElement('p');
+      urlLine.className = 'deck-url';
+      const urlLink = document.createElement('a');
+      urlLink.href = url;
+      urlLink.target = '_blank';
+      urlLink.rel = 'noopener noreferrer';
+      urlLink.textContent = url;
+      urlLine.appendChild(urlLink);
+      body.appendChild(urlLine);
+
+      deck.appendChild(body);
+      result.replaceChildren(deck);
+    }
+
     async function pickDeck(){
       button.disabled = true;
-      button.textContent = 'Picking...';
-      result.textContent = '';
+      button.textContent = 'Picking…';
+      showNotice('Shuffling…', { spinner: true });
       try {
-        const colorSelection = Array.from(selectedColors).join('')
+        const colorSelection = Array.from(selectedColors).join('');
         const pickUrl = `/pick?username=${encodeURIComponent(username)}&colors=${encodeURIComponent(colorSelection)}&filter_type=${encodeURIComponent(filter)}`;
         let data = null;
         // Large accounts take a minute or two to load the first time; poll until ready.
@@ -164,78 +364,23 @@
           const out = await readPickResponse(res);
           if (out.data) { data = out.data; break; }
           if (!out.loading) throw new Error(out.error);
-          button.textContent = 'Loading decks...';
-          result.textContent = out.error + ' This can take a minute the first time.';
+          button.textContent = 'Loading decks…';
+          showNotice(out.error + ' This can take a minute the first time.', { spinner: true });
           await sleep(3000);
         }
         if (!data) throw new Error('Still loading decks. Please try again in a minute.');
-        const url = data.url;
+
         const title = data.title || 'Random Deck';
-        const image = data.image || null;
-        const colors = Array.isArray(data.colors) ? data.colors : [];
-        document.title = title + ' · Preconstructed Deck Picker';
-
-        const container = document.createElement('div');
-        if (colors.length) {
-          const colorsDiv = document.createElement('div');
-          colorsDiv.className = 'colors';
-          colors.forEach(c => {
-            const sw = document.createElement('span');
-            sw.className = 'color-swatch ' + c;
-            colorsDiv.appendChild(sw);
-          });
-          container.appendChild(colorsDiv);
-        }
-
-        const titleWrap = document.createElement('div');
-        titleWrap.style.marginTop = '8px';
-        const titleText = document.createTextNode('Your random deck: ');
-        const deckTitle = document.createElement('span');
-        deckTitle.id = 'deckTitle';
-        deckTitle.textContent = title;
-        titleWrap.appendChild(titleText);
-        titleWrap.appendChild(deckTitle);
-        container.appendChild(titleWrap);
-
-        const row = document.createElement('div');
-        row.className = 'row';
-        const a = document.createElement('a');
-        a.id = 'deckLink';
-        a.href = url;
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-        a.textContent = url;
-        row.appendChild(a);
-        const copyBtn = document.createElement('button');
-        copyBtn.id = 'copyBtn';
-        copyBtn.setAttribute('aria-label', 'Copy link');
-        copyBtn.textContent = 'Copy link';
-        row.appendChild(copyBtn);
-        container.appendChild(row);
-
-        if (image) {
-          const img = document.createElement('img');
-          img.className = 'deck-img';
-          img.alt = 'Deck image';
-          img.src = image;
-          container.appendChild(img);
-        }
-
-        result.replaceChildren(container);
-
-        copyBtn.addEventListener('click', async () => {
-          try {
-            await navigator.clipboard.writeText(url);
-            copyBtn.textContent = 'Copied!';
-            setTimeout(() => copyBtn.textContent = 'Copy link', 1200);
-          } catch {
-            copyBtn.textContent = 'Copy failed';
-            setTimeout(() => copyBtn.textContent = 'Copy link', 1200);
-          }
+        document.title = title + ' · Commander Deck Picker';
+        renderDeck({
+          url: data.url,
+          title,
+          image: data.image || null,
+          colors: Array.isArray(data.colors) ? data.colors : [],
         });
         button.textContent = 'Pick again';
       } catch (e){
-        result.textContent = 'Error: ' + e.message;
+        showNotice(e.message, { error: true });
         button.textContent = 'Try again';
       } finally {
         button.disabled = false;
@@ -245,4 +390,3 @@
   </script>
 </body>
 </html>
-
