@@ -22,6 +22,10 @@ USER appuser
 
 EXPOSE 5000
 
+# Mark the container unhealthy if the app stops answering
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/healthz', timeout=4)"
+
 # Start with Gunicorn (app module exposes `app` Flask instance)
 CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "1", "--threads", "8", "--timeout", "60", "app:app"]
 

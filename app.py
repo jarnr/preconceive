@@ -37,6 +37,7 @@ DEFAULT_USER = next(iter(USERS))
 UPSTREAM_MIN_INTERVAL = 3.0       # seconds between any two Archidekt requests
 UPSTREAM_429_BACKOFF = [10, 20, 30, 45, 60]  # seconds to wait before each retry
 MAX_PAGES = 50                    # safety cap: 3000 decks
+PICK_WAIT_SECONDS = 10            # how long /pick waits on a cold load before replying "loading"
 
 # Every color combination, written in its conventional order (e.g. Mardu is
 # RWB, not WBR). Keyed by the set of colors for lookup.
@@ -244,7 +245,9 @@ def create_app() -> Flask:
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=trusted_proxies)
 
     deck_cache = DeckCache()
-    deck_cache.prefetch(list(USERS))
+    # Set PREFETCH_ON_START=0 to skip warming the cache (tests, local hacking).
+    if os.environ.get("PREFETCH_ON_START", "1") != "0":
+        deck_cache.prefetch(list(USERS))
 
     def json_error(message: str, status: int, **extra) -> Response:
         resp = jsonify({"error": message, **extra})
@@ -285,6 +288,11 @@ def create_app() -> Flask:
         html = render_template("index.html", users=USERS, default_user=DEFAULT_USER)
         return Response(html, mimetype="text/html")
 
+    @app.get("/healthz")
+    def healthz() -> Response:
+        # Liveness only: answers without touching Archidekt or the rate limiter.
+        return jsonify({"status": "ok"})
+
     @app.get("/<secret>/<path:filename>")
     def addon(secret: str, filename: str) -> Response:
         if not ADDON_SECRET or not hmac.compare_digest(secret, ADDON_SECRET):
@@ -313,7 +321,7 @@ def create_app() -> Flask:
             if c not in {"W","U","B","R","G"}:
                 return json_error("Invalid colors.", 400)
 
-        state = deck_cache.get(username, wait=10)
+        state = deck_cache.get(username, wait=PICK_WAIT_SECONDS)
         all_decks = state["decks"]
         if all_decks is None:
             if state["loading"]:
