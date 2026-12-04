@@ -285,3 +285,38 @@ def test_addon_route_requires_secret(archidekt, monkeypatch):
     assert c.get("/wrong/addon.xpi").status_code == 404
     assert c.get("/s3cret/notes.txt").status_code == 404
     assert c.get("/s3cret/missing.xpi").status_code == 404
+
+
+# --- logging ----------------------------------------------------------------
+
+def test_prefetch_logs_each_load_and_a_summary(archidekt, caplog):
+    archidekt.decks["a"] = [deck(1), deck(2, size=60)]
+    archidekt.fail_users.add("b")
+    with caplog.at_level("INFO", logger=app_module.logger.name):
+        app_module.DeckCache().prefetch(["a", "b"]).join(5)
+    messages = [r.getMessage() for r in caplog.records]
+    assert messages[0] == "Prefetching decks for 2 users: a, b"
+    assert "Loading decks for a" in messages
+    assert any(m.startswith("Loaded 1 100-card decks for a (2 listed) in ") for m in messages)
+    failure = next(r for r in caplog.records if r.getMessage().startswith("Failed loading decks for b"))
+    assert failure.levelname == "WARNING" and failure.exc_info is None
+    assert messages[-1].startswith("Prefetch finished in ")
+    assert messages[-1].endswith("1 of 2 users failed (b), they will load on first pick")
+
+
+def test_prefetch_summary_when_all_load(archidekt, caplog):
+    archidekt.decks["a"] = [deck(1)]
+    with caplog.at_level("INFO", logger=app_module.logger.name):
+        app_module.DeckCache().prefetch(["a"]).join(5)
+    assert caplog.records[-1].getMessage().endswith("all 1 users loaded")
+
+
+def test_stale_cache_logs_a_refresh(archidekt, caplog):
+    archidekt.decks["a"] = [deck(1)]
+    cache = app_module.DeckCache()
+    cache.get("a", wait=5)
+    cache._entries["a"]["ts"] = 0  # make it stale
+    with caplog.at_level("INFO", logger=app_module.logger.name):
+        cache.get("a")
+        cache._entries["a"]["done"].wait(5)
+    assert "Refreshing decks for a" in [r.getMessage() for r in caplog.records]

@@ -14,6 +14,14 @@ from collections import defaultdict, deque
 import logging
 
 logger = logging.getLogger(__name__)
+# Nothing configures logging under gunicorn, so INFO lines would be dropped.
+# Give this app's logger gunicorn's format; other libraries stay at WARNING.
+if not logging.getLogger().handlers:
+    logging.basicConfig(
+        format="[%(asctime)s] [%(process)d] [%(levelname)s] %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S %z",
+    )
+logger.setLevel(os.environ.get("LOG_LEVEL", "INFO").upper())
 
 
 ARCHIDEKT_USER_URL = "https://archidekt.com/api/decks/v3/?ownerUsername={username}"
@@ -160,10 +168,21 @@ class DeckCache:
         def progress(seen: int, total: int) -> None:
             entry["progress"] = (seen, total)
 
+        kind = "Refreshing" if entry["decks"] is not None else "Loading"
+        logger.info("%s decks for %s", kind, username)
+        started = monotonic()
         try:
             decks = fetch_all_decks(ARCHIDEKT_USER_URL.format(username=username), progress)
             with self._lock:
                 entry.update(decks=decks, ts=time(), error=None)
+            logger.info("Loaded %d 100-card decks for %s (%d listed) in %.1fs",
+                        len(decks), username, entry["progress"][1], monotonic() - started)
+        except requests.RequestException as exc:
+            # Expected upstream trouble (rate limits, outages): one line is enough.
+            logger.warning("Failed loading decks for %s after %.1fs: %s",
+                           username, monotonic() - started, exc)
+            with self._lock:
+                entry["error"] = exc
         except Exception as exc:
             logger.exception("Failed loading decks for %s", username)
             with self._lock:
@@ -192,18 +211,30 @@ class DeckCache:
                 "error": entry["error"],
             }
 
-    def prefetch(self, usernames: List[str]) -> None:
+    def prefetch(self, usernames: List[str]) -> threading.Thread:
         """Warm the cache in the background, one user at a time.
 
         Loading sequentially (rather than all at once through the shared
         pacer) gets the first users ready soonest.
         """
         def run() -> None:
+            logger.info("Prefetching decks for %d users: %s", len(usernames), ", ".join(usernames))
+            started = monotonic()
+            failed = []
             for username in usernames:
-                self.get(username, wait=15 * 60)
-            logger.info("Prefetched decks for %d users", len(usernames))
+                if self.get(username, wait=15 * 60)["decks"] is None:
+                    failed.append(username)
+            elapsed = monotonic() - started
+            if failed:
+                logger.warning("Prefetch finished in %.0fs; %d of %d users failed (%s), "
+                               "they will load on first pick", elapsed, len(failed),
+                               len(usernames), ", ".join(failed))
+            else:
+                logger.info("Prefetch finished in %.0fs; all %d users loaded", elapsed, len(usernames))
 
-        threading.Thread(target=run, name="deck-prefetch", daemon=True).start()
+        thread = threading.Thread(target=run, name="deck-prefetch", daemon=True)
+        thread.start()
+        return thread
 
 
 class RateLimiter:
